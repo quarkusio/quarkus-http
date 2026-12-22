@@ -105,6 +105,7 @@ public class ServletOutputStreamImpl extends ServletOutputStream {
         this.exchange = exchange;
         this.contentLength = exchange.getResponseContentLength();
         servletRequestContext = exchange.getAttachment(ServletRequestContext.ATTACHMENT_KEY);
+        this.bufferSize = bufferSize;
     }
 
 
