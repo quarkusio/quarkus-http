@@ -23,6 +23,7 @@ import static org.junit.Assert.assertEquals;
 import java.io.IOException;
 
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,6 +34,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import io.undertow.servlet.Servlets;
+import io.undertow.servlet.handlers.ServletRequestContext;
+import io.undertow.servlet.spec.ServletOutputStreamImpl;
 import io.undertow.servlet.test.util.DeploymentUtils;
 import io.undertow.testutils.DefaultServer;
 import io.undertow.testutils.HttpClientUtils;
@@ -43,6 +46,7 @@ public class BufferSizeTestCase {
 
     private static final int BUFFER_SIZE = 1024 * 1024;
     private static final String NOT_COMMITTED = "not committed";
+    private static final String DEFAULT_SIZE_BODY = "default buffer size";
 
     public static class BufferSizeServlet extends HttpServlet {
         @Override
@@ -57,17 +61,37 @@ public class BufferSizeTestCase {
         }
     }
 
+    public static class NullBufferSizeServlet extends HttpServlet {
+        @Override
+        protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+            try (ServletOutputStream output = new ServletOutputStreamImpl(ServletRequestContext.requireCurrent().getExchange(), null)) {
+                output.print(DEFAULT_SIZE_BODY);
+            }
+        }
+    }
+
     @BeforeClass
     public static void setup() throws ServletException {
-        DeploymentUtils.setupServlet(Servlets.servlet("buffer", BufferSizeServlet.class).addMapping("/buffer"));
+        DeploymentUtils.setupServlet(
+                Servlets.servlet("buffer", BufferSizeServlet.class).addMapping("/buffer"),
+                Servlets.servlet("nullBuffer", NullBufferSizeServlet.class).addMapping("/nullBuffer"));
     }
 
     @Test
     public void responseIsNotCommittedBeforeBufferIsFull() throws IOException {
+        assertResponse("/buffer", NOT_COMMITTED);
+    }
+
+    @Test
+    public void nullBufferSizeFallsBackToDefault() throws IOException {
+        assertResponse("/nullBuffer", DEFAULT_SIZE_BODY);
+    }
+
+    private static void assertResponse(String path, String expected) throws IOException {
         TestHttpClient client = new TestHttpClient();
         try {
-            HttpGet get = new HttpGet(DefaultServer.getDefaultServerURL() + "/servletContext/buffer");
-            assertEquals(NOT_COMMITTED, HttpClientUtils.readResponse(client.execute(get)));
+            HttpGet get = new HttpGet(DefaultServer.getDefaultServerURL() + "/servletContext" + path);
+            assertEquals(expected, HttpClientUtils.readResponse(client.execute(get)));
         } finally {
             client.getConnectionManager().shutdown();
         }
